@@ -16,7 +16,7 @@ Query Time Bomb Detector/
 │   ├── predictor.py     # M7: Log-log growth predictor
 │   ├── advisor.py       # M8: Index candidate advisor
 │   ├── verifier.py      # M9: Index before/after verifier
-│   └── api.py           # M10: FastAPI service (planned)
+│   └── api.py           # M10: FastAPI service
 ├── ui/                  # M11: Streamlit dashboard (planned)
 ├── tests/
 │   ├── unit/            # Fast isolated module tests
@@ -40,7 +40,7 @@ Query Time Bomb Detector/
 | M7 | `predictor` | Built & tested | Correct on synthetic linear & quadratic series |
 | M8 | `advisor` | Built & tested | No duplicate of an existing index |
 | M9 | `verifier` | Built & tested | Keeps index only if it helps; then removes it |
-| M10 | `api` | Pending | Valid/invalid requests return correct HTTP codes |
+| M10 | `api` | Built & tested | Valid/invalid requests return correct HTTP codes |
 | M11 | `dashboard` | Pending | Full demo works from the browser |
 
 ---
@@ -216,6 +216,26 @@ python -m unittest discover -s tests -v
 **Tests:**
 - Unit: `tests/unit/test_verifier.py` (order-independent equality, mismatch detection, improvement %)
 - Integration (M5 + M8 + M9): `tests/integration/test_advisor_verifier.py` (helpful index kept & dropped, unhelpful rejected & dropped, mismatched results rejected & dropped)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M10: `api` (`app/api.py`, `requirements.txt`)
+
+**Purpose:** Orchestrates the full M4 → M9 detection pipeline and exposes HTTP endpoints (`GET /health`, `GET /samples`, `POST /analyze`, `GET /runs`, `GET /runs/{run_id}`) with proper status codes (`200`, `400`, `404`, `503`).
+
+**Key design choices:**
+- Pure, framework-free handler functions return `(status_code, json_body)` so the entire pipeline and status-code contract are tested without installing FastAPI.
+- `create_fastapi_app()` lazily imports FastAPI and binds those exact handlers for `uvicorn`.
+- Rejects empty SQL, unsafe queries (via M4 `require_safe_select()`), and invalid `sizes` with `400` before touching the database.
+- Returns `503` if PostgreSQL or `psycopg` is unavailable, and `404` for unknown `run_id` lookups.
+- Tracks completed runs in `RunStore` so the dashboard (M11) can inspect history.
+
+**Tests:**
+- Unit: `tests/unit/test_api.py` (`200` health/samples, `400` invalid/unsafe SQL, `404` missing run, `503` DB unavailable)
+- End-to-end (M1–M10): `tests/e2e/test_api_pipeline.py` (full pipeline from `POST /analyze` → `Bomb` verdict → index suggestion → verified speedup → index dropped → run retrieved)
 
 **Run tests:**
 ```powershell
