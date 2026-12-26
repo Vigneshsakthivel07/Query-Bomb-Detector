@@ -14,7 +14,7 @@ Query Time Bomb Detector/
 │   ├── runner.py        # M5: EXPLAIN ANALYZE median runner
 │   ├── analyzer.py      # M6: Plan JSON findings detector
 │   ├── predictor.py     # M7: Log-log growth predictor
-│   ├── advisor.py       # M8: Index candidate advisor (planned)
+│   ├── advisor.py       # M8: Index candidate advisor
 │   ├── verifier.py      # M9: Index before/after verifier (planned)
 │   └── api.py           # M10: FastAPI service (planned)
 ├── ui/                  # M11: Streamlit dashboard (planned)
@@ -38,7 +38,7 @@ Query Time Bomb Detector/
 | M5 | `runner` | Built & tested | Median of 5 runs; timeout recorded, not crashed |
 | M6 | `analyzer` | Built & tested | Detects large seq scans, costly sorts, bad row estimates |
 | M7 | `predictor` | Built & tested | Correct on synthetic linear & quadratic series |
-| M8 | `advisor` | Pending | No duplicate of an existing index |
+| M8 | `advisor` | Built & tested | No duplicate of an existing index |
 | M9 | `verifier` | Pending | Keeps index only if it helps; then removes it |
 | M10 | `api` | Pending | Valid/invalid requests return correct HTTP codes |
 | M11 | `dashboard` | Pending | Full demo works from the browser |
@@ -177,6 +177,26 @@ python -m unittest discover -s tests -v
 **Tests:**
 - Unit: `tests/unit/test_predictor.py` (linear, quadratic, flat, noisy/uncertain, timeout, too few points)
 - Integration (M1 + M5 + M7): `tests/integration/test_runner_predictor.py` (custom threshold verdict from `RunResult` list, timeout handling)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M8: `advisor` (`app/advisor.py`)
+
+**Purpose:** Converts M6 `AnalysisResult` / `Finding` items into safe, non-duplicate PostgreSQL B-tree `CREATE INDEX` and `DROP INDEX` candidate DDL statements.
+
+**Key design choices:**
+- Validates table, column, schema, and index names via M2 `validate_identifier()` and checks columns against the fixed e-commerce `SCHEMA_COLUMNS`.
+- Suppresses duplicates against built-in primary key indexes, existing indexes from `pg_indexes` (`fetch_existing_indexes()`), and earlier candidates in the same run.
+- Uses prefix coverage matching so an existing index on `(customer_id, created_at)` suppresses a redundant suggestion on `(customer_id)`.
+- Truncates generated index names to PostgreSQL's 63-character identifier limit.
+- Emits paired `create_sql` / `drop_sql` DDL for M9 (`verifier`) to test and clean up.
+
+**Tests:**
+- Unit: `tests/unit/test_advisor.py` (candidate DDL, exact & prefix duplicate suppression, deduplication, unknown column filtering, `indexdef` parsing)
+- Integration (M6 + M8): `tests/integration/test_analyzer_advisor.py` (EXPLAIN plan → analysis → non-duplicate FK index candidate)
 
 **Run tests:**
 ```powershell
