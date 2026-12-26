@@ -15,7 +15,7 @@ Query Time Bomb Detector/
 │   ├── analyzer.py      # M6: Plan JSON findings detector
 │   ├── predictor.py     # M7: Log-log growth predictor
 │   ├── advisor.py       # M8: Index candidate advisor
-│   ├── verifier.py      # M9: Index before/after verifier (planned)
+│   ├── verifier.py      # M9: Index before/after verifier
 │   └── api.py           # M10: FastAPI service (planned)
 ├── ui/                  # M11: Streamlit dashboard (planned)
 ├── tests/
@@ -39,7 +39,7 @@ Query Time Bomb Detector/
 | M6 | `analyzer` | Built & tested | Detects large seq scans, costly sorts, bad row estimates |
 | M7 | `predictor` | Built & tested | Correct on synthetic linear & quadratic series |
 | M8 | `advisor` | Built & tested | No duplicate of an existing index |
-| M9 | `verifier` | Pending | Keeps index only if it helps; then removes it |
+| M9 | `verifier` | Built & tested | Keeps index only if it helps; then removes it |
 | M10 | `api` | Pending | Valid/invalid requests return correct HTTP codes |
 | M11 | `dashboard` | Pending | Full demo works from the browser |
 
@@ -197,6 +197,25 @@ python -m unittest discover -s tests -v
 **Tests:**
 - Unit: `tests/unit/test_advisor.py` (candidate DDL, exact & prefix duplicate suppression, deduplication, unknown column filtering, `indexdef` parsing)
 - Integration (M6 + M8): `tests/integration/test_analyzer_advisor.py` (EXPLAIN plan → analysis → non-duplicate FK index candidate)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M9: `verifier` (`app/verifier.py`)
+
+**Purpose:** Tests a candidate index from M8 on the disposable database by benchmarking before and after creation, checking that query results are unchanged, recommending it only if it helps, and always dropping the temporary index afterward.
+
+**Key design choices:**
+- Strict role separation: `admin_conn` runs only `CREATE INDEX`, `ANALYZE`, and `DROP INDEX`; `readonly_conn` runs query benchmarks and result checks.
+- Always drops the test index inside a `finally:` block so the database returns to its original state even if benchmarking fails.
+- Verifies order-independent multiset equality (`collections.Counter`) so valid queries without `ORDER BY` pass even if row order changes under an index scan.
+- Recommends keeping an index (`kept_recommended=True`) only when results match and median latency improves by at least `min_improvement_pct` (default `10%`).
+
+**Tests:**
+- Unit: `tests/unit/test_verifier.py` (order-independent equality, mismatch detection, improvement %)
+- Integration (M5 + M8 + M9): `tests/integration/test_advisor_verifier.py` (helpful index kept & dropped, unhelpful rejected & dropped, mismatched results rejected & dropped)
 
 **Run tests:**
 ```powershell
