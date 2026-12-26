@@ -17,7 +17,7 @@ Query Time Bomb Detector/
 │   ├── advisor.py       # M8: Index candidate advisor
 │   ├── verifier.py      # M9: Index before/after verifier
 │   └── api.py           # M10: FastAPI service
-├── ui/                  # M11: Streamlit dashboard (planned)
+├── ui/                  # M11: Streamlit dashboard
 ├── tests/
 │   ├── unit/            # Fast isolated module tests
 │   ├── integration/     # Multi-module & PostgreSQL tests
@@ -41,7 +41,7 @@ Query Time Bomb Detector/
 | M8 | `advisor` | Built & tested | No duplicate of an existing index |
 | M9 | `verifier` | Built & tested | Keeps index only if it helps; then removes it |
 | M10 | `api` | Built & tested | Valid/invalid requests return correct HTTP codes |
-| M11 | `dashboard` | Pending | Full demo works from the browser |
+| M11 | `dashboard` | Built & tested | Full demo works from the browser |
 
 ---
 
@@ -240,4 +240,47 @@ python -m unittest discover -s tests -v
 **Run tests:**
 ```powershell
 python -m unittest discover -s tests -v
+```
+
+### M11: `dashboard` (`ui/dashboard.py`)
+
+**Purpose:** Provides the browser UI in Streamlit for submitting queries, picking any of the 5 sample queries, viewing the verdict and growth-curve metrics, inspecting plan findings, and reviewing verified before/after index improvements.
+
+**Key design choices:**
+- Talks to the FastAPI service (`GET /samples`, `POST /analyze`) using stdlib `urllib.request` with no extra HTTP client dependency.
+- Pure helper functions (`format_verdict_badge`, `build_timing_rows`, `summarize_verifications`) keep formatting logic unit-testable without launching Streamlit.
+- Falls back gracefully to local `SAMPLE_QUERIES` if the API isn't running yet, and shows clear HTTP error messages on `400`/`503`.
+- Displays verdict banner, 10M-row prediction, slope `b`, `R²`, median latency line chart, findings table, suggested `CREATE INDEX` SQL, and before/after verification results.
+
+**Tests:** `tests/unit/test_dashboard.py` (verdict badges, timeout-safe sorted chart rows, verification summary formatting).
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+---
+
+## Quick Start (Full Local Demo)
+
+```powershell
+# 1. Start disposable PostgreSQL container
+docker compose up -d
+
+# 2. Install Python dependencies
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# 3. Copy example config
+copy .env.example .env
+
+# 4. Run the test suite
+python -m unittest discover -s tests -v
+
+# 5. Start FastAPI service (terminal 1)
+uvicorn app.api:create_fastapi_app --factory --reload
+
+# 6. Start Streamlit dashboard (terminal 2)
+streamlit run ui/dashboard.py
 ```
