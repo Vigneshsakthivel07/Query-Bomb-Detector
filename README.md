@@ -9,7 +9,7 @@ Query Time Bomb Detector/
 ├── app/                 # Core engine & API (M1–M10)
 │   ├── config.py        # M1: Typed settings & validation
 │   ├── db.py            # M2: Schema & connections
-│   ├── datagen.py       # M3: Seeded synthetic data (planned)
+│   ├── datagen.py       # M3: Seeded synthetic data
 │   ├── guard.py         # M4: Single read-only SELECT guard (planned)
 │   ├── runner.py        # M5: EXPLAIN ANALYZE median runner (planned)
 │   ├── analyzer.py      # M6: Plan JSON findings detector (planned)
@@ -33,7 +33,7 @@ Query Time Bomb Detector/
 |----|--------|--------|-----------|
 | M1 | `config` | Built & tested | Bad settings are rejected with a clear message |
 | M2 | `db` | Built & tested | Schema can be created and reset repeatedly |
-| M3 | `datagen` | Pending | Same seed gives same data; no broken foreign keys |
+| M3 | `datagen` | Built & tested | Same seed gives same data; no broken foreign keys |
 | M4 | `guard` | Pending | Only one read-only SELECT passes |
 | M5 | `runner` | Pending | Median of 5 runs; timeout recorded, not crashed |
 | M6 | `analyzer` | Pending | Detects large seq scans, costly sorts, bad row estimates |
@@ -79,6 +79,26 @@ python -m unittest tests/unit/test_config.py -v
 **Tests:**
 - Unit: `tests/unit/test_db.py` (identifier validation, DDL tables & grants, FK-safe drop order, truncate SQL)
 - Integration (M1 + M2): `tests/integration/test_config_db.py` (custom settings from `load_settings` -> repeated `create_schema` / `reset_schema` / `truncate_data`)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M3: `datagen` (`app/datagen.py`)
+
+**Purpose:** Generates deterministic synthetic e-commerce rows (`customers`, `orders`, `order_items`) at any configured scale and loads them into PostgreSQL in batches.
+
+**Key design choices:**
+- Uses seeded `random.Random` streams and a fixed UTC base timestamp so the same seed always produces identical rows across runs and machines.
+- Derives `customers = max(10, order_count // 10)` (capped by `order_count`) and `order_items = 2 * order_count` so joins and correlated subqueries behave realistically.
+- Streams rows via generators in configurable batches to keep memory flat at 1M rows.
+- Truncates first via M2 `truncate_data`, loads in FK-safe order (`customers` → `orders` → `order_items`), and runs `ANALYZE` so PostgreSQL planner statistics stay accurate.
+- Includes `find_fk_violations()` to verify referential integrity before database insertion.
+
+**Tests:**
+- Unit: `tests/unit/test_datagen.py` (determinism, seed variation, FK integrity, scaling, validation)
+- Integration (M1 + M2 + M3): `tests/integration/test_datagen_db.py` (repeated seeding yields identical rows, valid FKs, and runs `ANALYZE`)
 
 **Run tests:**
 ```powershell
