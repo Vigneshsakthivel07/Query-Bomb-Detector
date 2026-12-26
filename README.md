@@ -11,7 +11,7 @@ Query Time Bomb Detector/
 │   ├── db.py            # M2: Schema & connections
 │   ├── datagen.py       # M3: Seeded synthetic data
 │   ├── guard.py         # M4: Single read-only SELECT guard
-│   ├── runner.py        # M5: EXPLAIN ANALYZE median runner (planned)
+│   ├── runner.py        # M5: EXPLAIN ANALYZE median runner
 │   ├── analyzer.py      # M6: Plan JSON findings detector (planned)
 │   ├── predictor.py     # M7: Log-log growth predictor (planned)
 │   ├── advisor.py       # M8: Index candidate advisor (planned)
@@ -35,7 +35,7 @@ Query Time Bomb Detector/
 | M2 | `db` | Built & tested | Schema can be created and reset repeatedly |
 | M3 | `datagen` | Built & tested | Same seed gives same data; no broken foreign keys |
 | M4 | `guard` | Built & tested | Only one read-only SELECT passes |
-| M5 | `runner` | Pending | Median of 5 runs; timeout recorded, not crashed |
+| M5 | `runner` | Built & tested | Median of 5 runs; timeout recorded, not crashed |
 | M6 | `analyzer` | Pending | Detects large seq scans, costly sorts, bad row estimates |
 | M7 | `predictor` | Pending | Correct on synthetic linear & quadratic series |
 | M8 | `advisor` | Pending | No duplicate of an existing index |
@@ -117,6 +117,26 @@ python -m unittest discover -s tests -v
 - Exposes `check_sql() -> GuardResult` and `require_safe_select() -> str` (raises `UnsafeQueryError`).
 
 **Tests:** `tests/unit/test_guard.py` (10 unit tests covering valid SELECT/CTE, string literals, comments, DDL/DML, stacked queries, writable CTEs, locking clauses, and side-effect functions).
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M5: `runner` (`app/runner.py`)
+
+**Purpose:** Safely benchmarks validated `SELECT` queries using `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` over multiple runs, returning the median latency and representative plan JSON.
+
+**Key design choices:**
+- Calls M4 `require_safe_select()` before touching the database, so unsafe SQL never executes.
+- Runs each probe in a `SET TRANSACTION READ ONLY` transaction with `SET LOCAL statement_timeout`, and always rolls back instead of committing.
+- Records PostgreSQL timeouts (`SQLSTATE 57014`, `TimeoutError`, or timeout message) as `timed_out=True` instead of crashing the pipeline.
+- Executes `settings.benchmark_runs` (default 5) runs, computes `statistics.median(timings)`, and selects the plan JSON closest to the median run.
+- Bundles the 5 reference queries (`SAMPLE_QUERIES`): PK lookup, unindexed filter, unindexed FK join, sort with limit, and correlated subquery.
+
+**Tests:**
+- Unit: `tests/unit/test_runner.py` (EXPLAIN builder, JSON parsing, timing extraction, timeout detection, 5 sample queries)
+- Integration (M1 + M4 + M5): `tests/integration/test_guard_runner.py` (median of 5 runs, read-only tx + timeout enforcement, timeout recording, unsafe SQL blocked before DB)
 
 **Run tests:**
 ```powershell
