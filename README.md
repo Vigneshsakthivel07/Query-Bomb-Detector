@@ -12,7 +12,7 @@ Query Time Bomb Detector/
 │   ├── datagen.py       # M3: Seeded synthetic data
 │   ├── guard.py         # M4: Single read-only SELECT guard
 │   ├── runner.py        # M5: EXPLAIN ANALYZE median runner
-│   ├── analyzer.py      # M6: Plan JSON findings detector (planned)
+│   ├── analyzer.py      # M6: Plan JSON findings detector
 │   ├── predictor.py     # M7: Log-log growth predictor (planned)
 │   ├── advisor.py       # M8: Index candidate advisor (planned)
 │   ├── verifier.py      # M9: Index before/after verifier (planned)
@@ -36,7 +36,7 @@ Query Time Bomb Detector/
 | M3 | `datagen` | Built & tested | Same seed gives same data; no broken foreign keys |
 | M4 | `guard` | Built & tested | Only one read-only SELECT passes |
 | M5 | `runner` | Built & tested | Median of 5 runs; timeout recorded, not crashed |
-| M6 | `analyzer` | Pending | Detects large seq scans, costly sorts, bad row estimates |
+| M6 | `analyzer` | Built & tested | Detects large seq scans, costly sorts, bad row estimates |
 | M7 | `predictor` | Pending | Correct on synthetic linear & quadratic series |
 | M8 | `advisor` | Pending | No duplicate of an existing index |
 | M9 | `verifier` | Pending | Keeps index only if it helps; then removes it |
@@ -137,6 +137,26 @@ python -m unittest discover -s tests -v
 **Tests:**
 - Unit: `tests/unit/test_runner.py` (EXPLAIN builder, JSON parsing, timing extraction, timeout detection, 5 sample queries)
 - Integration (M1 + M4 + M5): `tests/integration/test_guard_runner.py` (median of 5 runs, read-only tx + timeout enforcement, timeout recording, unsafe SQL blocked before DB)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M6: `analyzer` (`app/analyzer.py`)
+
+**Purpose:** Walks a PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` plan tree and turns raw execution metrics into structured performance findings.
+
+**Key design choices:**
+- Detects large `Seq Scan` nodes (including inner-loop scans inside `Nested Loop`), extracting table and filter columns for downstream index advice.
+- Detects costly or disk-spilling `Sort` nodes (`external merge Disk`, high row count, or high cost) and extracts `Sort Key` columns.
+- Detects planner misestimations (`bad_row_estimate`) when `max(actual/plan, plan/actual)` exceeds the configured ratio (default 10×).
+- Flags large `Nested Loop` joins as quadratic growth risks.
+- Aggregates buffer hit/read and temp read/written block counts across all nodes in `AnalysisResult`.
+
+**Tests:**
+- Unit: `tests/unit/test_analyzer.py` (seq scan, external sort, bad row estimate, clean PK lookup, missing root error)
+- Integration (M4 + M5 + M6): `tests/integration/test_runner_analyzer.py` (guarded benchmark plan → nested loop inner seq scan & bad estimate findings)
 
 **Run tests:**
 ```powershell
