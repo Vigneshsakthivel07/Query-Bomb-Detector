@@ -1,0 +1,86 @@
+# Query Time Bomb Detector
+
+Find PostgreSQL `SELECT` queries that are fast on small data but likely to become slow as tables grow, then test and verify an index fix on a disposable database.
+
+## Folder Structure
+
+```text
+Query Time Bomb Detector/
+├── app/                 # Core engine & API (M1–M10)
+│   ├── config.py        # M1: Typed settings & validation
+│   ├── db.py            # M2: Schema & connections
+│   ├── datagen.py       # M3: Seeded synthetic data (planned)
+│   ├── guard.py         # M4: Single read-only SELECT guard (planned)
+│   ├── runner.py        # M5: EXPLAIN ANALYZE median runner (planned)
+│   ├── analyzer.py      # M6: Plan JSON findings detector (planned)
+│   ├── predictor.py     # M7: Log-log growth predictor (planned)
+│   ├── advisor.py       # M8: Index candidate advisor (planned)
+│   ├── verifier.py      # M9: Index before/after verifier (planned)
+│   └── api.py           # M10: FastAPI service (planned)
+├── ui/                  # M11: Streamlit dashboard (planned)
+├── tests/
+│   ├── unit/            # Fast isolated module tests
+│   ├── integration/     # Multi-module & PostgreSQL tests
+│   └── e2e/             # API & full pipeline tests
+├── .env.example         # Example configuration
+├── docker-compose.yml   # Disposable PostgreSQL container (added in M2)
+└── README.md
+```
+
+## Module Build Status
+
+| ID | Module | Status | Done When |
+|----|--------|--------|-----------|
+| M1 | `config` | Built & tested | Bad settings are rejected with a clear message |
+| M2 | `db` | Built & tested | Schema can be created and reset repeatedly |
+| M3 | `datagen` | Pending | Same seed gives same data; no broken foreign keys |
+| M4 | `guard` | Pending | Only one read-only SELECT passes |
+| M5 | `runner` | Pending | Median of 5 runs; timeout recorded, not crashed |
+| M6 | `analyzer` | Pending | Detects large seq scans, costly sorts, bad row estimates |
+| M7 | `predictor` | Pending | Correct on synthetic linear & quadratic series |
+| M8 | `advisor` | Pending | No duplicate of an existing index |
+| M9 | `verifier` | Pending | Keeps index only if it helps; then removes it |
+| M10 | `api` | Pending | Valid/invalid requests return correct HTTP codes |
+| M11 | `dashboard` | Pending | Full demo works from the browser |
+
+---
+
+## Module Explanations
+
+### M1: `config` (`app/config.py`)
+
+**Purpose:** Loads settings from a `.env` file, environment variables, and optional overrides into an immutable, typed `Settings` dataclass.
+
+**Key design choices:**
+- Zero external runtime dependencies (uses Python stdlib `dataclasses`, `os`, `pathlib`).
+- Enforces safety invariants at startup: `DB_READONLY_USER` and `DB_ADMIN_USER` must be distinct, and `RESULTS_SCHEMA` must differ from `DB_SCHEMA`.
+- Validates ports (`1..65535`), strictly ascending `DATA_SIZES`, `BENCHMARK_RUNS >= 1`, `STATEMENT_TIMEOUT_MS >= 100`, `SAFE_THRESHOLD_MS < TICKING_THRESHOLD_MS`, and `0 <= MIN_R2_FOR_CONFIDENT_FIT <= 1`.
+- Exposes `readonly_dsn` and `admin_dsn` properties so downstream modules never mix privileges.
+- Rejects malformed `.env` lines, missing explicit files, and invalid types with a clear `ConfigError`.
+
+**Tests:** `tests/unit/test_config.py` (10 unit tests covering defaults, `.env` loading, type parsing, range checks, safety invariants, and malformed input).
+
+**Run tests:**
+```powershell
+python -m unittest tests/unit/test_config.py -v
+```
+
+### M2: `db` (`app/db.py`, `docker-compose.yml`, `db/init/01_roles.sql`)
+
+**Purpose:** Manages PostgreSQL connections (admin vs read-only), creates the fixed e-commerce schema (`customers`, `orders`, `order_items`) and separate `results.query_runs` table, and resets schemas cleanly and repeatedly.
+
+**Key design choices:**
+- Strict identifier validation (`^[A-Za-z_][A-Za-z0-9_]*$`) prevents SQL injection in DDL builders.
+- Declares foreign keys (`orders.customer_id`, `order_items.order_id`) without auto-indexing them so PostgreSQL enforces integrity while preserving realistic unindexed FK join bottlenecks for later modules.
+- Separates privileges: `qtb_readonly` only receives `USAGE`/`SELECT` on the data schema (and `default_transaction_read_only = on` + `statement_timeout`), with all privileges revoked on `results`.
+- Lazy `psycopg` import keeps unit tests runnable without Docker or the DB driver installed.
+- `docker-compose.yml` + `db/init/01_roles.sql` start the disposable PostgreSQL 16 container in one command (`docker compose up -d`).
+
+**Tests:**
+- Unit: `tests/unit/test_db.py` (identifier validation, DDL tables & grants, FK-safe drop order, truncate SQL)
+- Integration (M1 + M2): `tests/integration/test_config_db.py` (custom settings from `load_settings` -> repeated `create_schema` / `reset_schema` / `truncate_data`)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```

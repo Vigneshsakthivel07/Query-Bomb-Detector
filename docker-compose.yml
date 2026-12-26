@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: query_time_bomb_db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-timebomb}
+      POSTGRES_USER: ${DB_ADMIN_USER:-qtb_admin}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-admin_pass}
+      DB_READONLY_USER: ${DB_READONLY_USER:-qtb_readonly}
+      DB_READONLY_PASSWORD: ${DB_READONLY_PASSWORD:-readonly_pass}
+      DB_SCHEMA: ${DB_SCHEMA:-public}
+      RESULTS_SCHEMA: ${RESULTS_SCHEMA:-results}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - qtb_pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USER:-qtb_admin} -d ${DB_NAME:-timebomb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  qtb_pgdata:
