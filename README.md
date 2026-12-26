@@ -10,7 +10,7 @@ Query Time Bomb Detector/
 │   ├── config.py        # M1: Typed settings & validation
 │   ├── db.py            # M2: Schema & connections
 │   ├── datagen.py       # M3: Seeded synthetic data
-│   ├── guard.py         # M4: Single read-only SELECT guard (planned)
+│   ├── guard.py         # M4: Single read-only SELECT guard
 │   ├── runner.py        # M5: EXPLAIN ANALYZE median runner (planned)
 │   ├── analyzer.py      # M6: Plan JSON findings detector (planned)
 │   ├── predictor.py     # M7: Log-log growth predictor (planned)
@@ -34,7 +34,7 @@ Query Time Bomb Detector/
 | M1 | `config` | Built & tested | Bad settings are rejected with a clear message |
 | M2 | `db` | Built & tested | Schema can be created and reset repeatedly |
 | M3 | `datagen` | Built & tested | Same seed gives same data; no broken foreign keys |
-| M4 | `guard` | Pending | Only one read-only SELECT passes |
+| M4 | `guard` | Built & tested | Only one read-only SELECT passes |
 | M5 | `runner` | Pending | Median of 5 runs; timeout recorded, not crashed |
 | M6 | `analyzer` | Pending | Detects large seq scans, costly sorts, bad row estimates |
 | M7 | `predictor` | Pending | Correct on synthetic linear & quadratic series |
@@ -93,12 +93,30 @@ python -m unittest discover -s tests -v
 - Uses seeded `random.Random` streams and a fixed UTC base timestamp so the same seed always produces identical rows across runs and machines.
 - Derives `customers = max(10, order_count // 10)` (capped by `order_count`) and `order_items = 2 * order_count` so joins and correlated subqueries behave realistically.
 - Streams rows via generators in configurable batches to keep memory flat at 1M rows.
-- Truncates first via M2 `truncate_data`, loads in FK-safe order (`customers` → `orders` → `order_items`), and runs `ANALYZE` so PostgreSQL planner statistics stay accurate.
-- Includes `find_fk_violations()` to verify referential integrity before database insertion.
+- Truncates via M2 `truncate_data`, loads in FK-safe order (`customers` → `orders` → `order_items`), and runs `ANALYZE` so PostgreSQL planner statistics stay accurate.
+- Provides `find_fk_violations()` to verify referential integrity before database insertion.
 
 **Tests:**
 - Unit: `tests/unit/test_datagen.py` (determinism, seed variation, FK integrity, scaling, validation)
 - Integration (M1 + M2 + M3): `tests/integration/test_datagen_db.py` (repeated seeding yields identical rows, valid FKs, and runs `ANALYZE`)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M4: `guard` (`app/guard.py`)
+
+**Purpose:** First line of defense that accepts only a single read-only `SELECT` (or read-only `WITH ... SELECT`) query and rejects destructive, stacked, or side-effect SQL before execution.
+
+**Key design choices:**
+- Strips line/block comments and masks single-quoted literals (handling escaped `''`) so keywords inside strings don't trigger false positives and comments can't bypass checks.
+- Allows at most one trailing semicolon to block stacked statements.
+- Blocks DDL/DML keywords (`DELETE`, `DROP`, `INSERT`, `UPDATE`, `INTO`, etc.), row-locking clauses (`FOR UPDATE`/`SHARE`), and dangerous PostgreSQL functions (`pg_sleep`, `set_config`, `pg_read_file`, etc.).
+- Paired with M2's read-only PostgreSQL role, `default_transaction_read_only = on`, and `statement_timeout` for defense-in-depth.
+- Exposes `check_sql() -> GuardResult` and `require_safe_select() -> str` (raises `UnsafeQueryError`).
+
+**Tests:** `tests/unit/test_guard.py` (10 unit tests covering valid SELECT/CTE, string literals, comments, DDL/DML, stacked queries, writable CTEs, locking clauses, and side-effect functions).
 
 **Run tests:**
 ```powershell
