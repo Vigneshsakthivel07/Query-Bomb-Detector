@@ -13,7 +13,7 @@ Query Time Bomb Detector/
 │   ├── guard.py         # M4: Single read-only SELECT guard
 │   ├── runner.py        # M5: EXPLAIN ANALYZE median runner
 │   ├── analyzer.py      # M6: Plan JSON findings detector
-│   ├── predictor.py     # M7: Log-log growth predictor (planned)
+│   ├── predictor.py     # M7: Log-log growth predictor
 │   ├── advisor.py       # M8: Index candidate advisor (planned)
 │   ├── verifier.py      # M9: Index before/after verifier (planned)
 │   └── api.py           # M10: FastAPI service (planned)
@@ -37,7 +37,7 @@ Query Time Bomb Detector/
 | M4 | `guard` | Built & tested | Only one read-only SELECT passes |
 | M5 | `runner` | Built & tested | Median of 5 runs; timeout recorded, not crashed |
 | M6 | `analyzer` | Built & tested | Detects large seq scans, costly sorts, bad row estimates |
-| M7 | `predictor` | Pending | Correct on synthetic linear & quadratic series |
+| M7 | `predictor` | Built & tested | Correct on synthetic linear & quadratic series |
 | M8 | `advisor` | Pending | No duplicate of an existing index |
 | M9 | `verifier` | Pending | Keeps index only if it helps; then removes it |
 | M10 | `api` | Pending | Valid/invalid requests return correct HTTP codes |
@@ -157,6 +157,26 @@ python -m unittest discover -s tests -v
 **Tests:**
 - Unit: `tests/unit/test_analyzer.py` (seq scan, external sort, bad row estimate, clean PK lookup, missing root error)
 - Integration (M4 + M5 + M6): `tests/integration/test_runner_analyzer.py` (guarded benchmark plan → nested loop inner seq scan & bad estimate findings)
+
+**Run tests:**
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### M7: `predictor` (`app/predictor.py`)
+
+**Purpose:** Fits a log-log growth curve `log(time) = a + b * log(rows)` across benchmark sizes to predict latency at the target row count (default 10M) and assign a verdict (`Safe`, `Ticking`, `Bomb`, or `Uncertain`).
+
+**Key design choices:**
+- Uses exact ordinary least squares in stdlib `math` (zero external runtime dependency) to compute intercept `a`, slope `b`, and `R²`.
+- Maps slope `b` to growth class: `flat` (`< 0.4`), `linear` (`0.4..1.5`), `quadratic` (`1.5..2.5`), or `super-quadratic`.
+- Uses configurable thresholds from M1 `Settings` (`SAFE_THRESHOLD_MS`, `TICKING_THRESHOLD_MS`, `MIN_R2_FOR_CONFIDENT_FIT`).
+- Marks weak fits (`R² < threshold` or fewer than 2 points) as `Uncertain`, while any timeout is always classified as `Bomb`.
+- Exposes `predict_from_runs()` to consume M5 `RunResult` sequences directly.
+
+**Tests:**
+- Unit: `tests/unit/test_predictor.py` (linear, quadratic, flat, noisy/uncertain, timeout, too few points)
+- Integration (M1 + M5 + M7): `tests/integration/test_runner_predictor.py` (custom threshold verdict from `RunResult` list, timeout handling)
 
 **Run tests:**
 ```powershell
